@@ -1,0 +1,32 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "java",
+      "name": "Photostudio API — Docker (порт 5434)",
+      "request": "launch",
+      "mainClass": "ru.mirea.photostudio.PhotostudioApplication",
+      "projectName": "photostudio",
+      "env": {
+        "DB_URL": "jdbc:postgresql://localhost:5434/photostudio",
+        "DB_USER": "postgres",
+        "DB_PASSWORD": "postgres",
+        "JWT_SECRET": "${env:JWT_SECRET}"
+      }
+    },
+    {
+      "type": "java",
+      "name": "Photostudio API — свой PostgreSQL (порт 5432)",
+      "request": "launch",
+      "mainClass": "ru.mirea.photostudio.PhotostudioApplication",
+      "projectName": "photostudio",
+      "env": {
+        "SPRING_PROFILES_ACTIVE": "local",
+        "DB_URL": "jdbc:postgresql://localhost:5432/photostudio",
+        "DB_USER": "postgres",
+        "DB_PASSWORD": "postgres",
+        "JWT_SECRET": "${env:JWT_SECRET}"
+      }
+    }
+  ]
+}

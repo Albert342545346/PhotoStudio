@@ -1,0 +1,26 @@
+$kind: http-request
+name: Регистрация клиента → 201 (роль USER, даже если передан role=ADMIN)
+url: "{{baseUrl}}/auth/register"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "username": "client_{{$timestamp}}",
+      "password": "Secret123!",
+      "fullName": "Новикова Елена Сергеевна",
+      "phone": "+7999{{$timestamp}}",
+      "email": "new{{$timestamp}}@example.com",
+      "role": "ADMIN"
+    }
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Статус 201", function () { pm.response.to.have.status(201); });
+      pm.test("роль USER, пароля нет", function () { const j = pm.response.json(); pm.expect(j.role).to.eql("USER"); pm.expect(j).to.not.have.property("password"); });
+    language: text/javascript
+order: 7000

@@ -1,0 +1,20 @@
+$kind: http-request
+url: "{{baseUrl}}/bookings/{{userBookingId}}/status"
+method: PATCH
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "status": "CANCELLED"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{userToken}}"
+scripts:
+  - type: afterResponse
+    code: pm.test("Статус 200", function () { pm.response.to.have.status(200); });
+    language: text/javascript
+order: 17000

@@ -1,0 +1,13 @@
+$kind: http-request
+name: "USER: чужая бронь 2 → 403"
+url: "{{baseUrl}}/bookings/2"
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{userToken}}"
+scripts:
+  - type: afterResponse
+    code: pm.test("Статус 403", function () { pm.response.to.have.status(403); });
+    language: text/javascript
+order: 5000

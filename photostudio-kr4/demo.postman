@@ -1,0 +1,121 @@
+@baseUrl = http://localhost:8080
+
+# 1. Запуск базы данных PostgreSQL в Docker
+docker compose up -d --wait
+
+# 2. Запуск Spring Boot приложения
+mvn spring-boot:run
+
+
+
+# Остановить базу данных (данные сохранятся)
+docker compose down
+
+# Остановить базу и удалить данные
+docker compose down -v
+
+# Статус контейнеров
+docker compose ps
+
+# Логи базы (если что-то не так)
+docker compose logs -f postgres
+
+
+
+# Postman
+GET http://localhost:8080/bookings 
+
+
+POST http://localhost:8080/bookings
+
+1 - тест (415 Unsupported Media Type) <--- ошибка из за ( "sessionType": "INDIVIDUAL", ) потому что в бд нет такого типа сессии
+{
+  "clientId": 1,
+  "photographerId": 1,
+  "hallId": 1,
+  "sessionType": "INDIVIDUAL",
+  "startTime": "2026-12-01T10:00:00",
+  "endTime": "2026-12-01T12:00:00",
+  "participants": 2,
+  "comment": "Тестовая бронь из Postman"
+}
+
+2 - тест (201 Created)
+{
+  "clientId": 1,
+  "photographerId": 1,
+  "hallId": 1,
+  "sessionType": "PORTRAIT",
+  "startTime": "2026-12-01T10:00:00",
+  "endTime": "2026-12-01T12:00:00",
+  "participants": 2,
+  "comment": "Тестовая бронь из Postman"
+}
+
+3 - тест (409 Conflict) <--- ошибка из за фотографа в то же время
+{
+  "clientId": 1,
+  "photographerId": 1,
+  "hallId": 1,
+  "sessionType": "PORTRAIT",
+  "startTime": "2026-12-01T10:00:00",
+  "endTime": "2026-12-01T12:00:00",
+  "participants": 2,
+  "comment": "Попытка двойного бронирования"
+}
+
+
+PATCH http://localhost:8080/bookings/14/status
+4 - тест (200 OK)
+{
+  "status": "CONFIRMED"
+}
+
+5 - тест (409 Conflict) <--- нельзя из подтвержденного сделать созданный
+{
+  "status": "CREATED"
+}
+
+
+6 - тест (400 Bad Request)
+
+GET http://localhost:8080/bookings/0
+
+7 - тест (200 OK)
+
+GET http://localhost:8080/bookings/1
+
+
+POST http://localhost:8080/auth/login
+
+{
+    "username": "admin", 
+    "password": "Admin123!"
+}
+
+POST http://localhost:8080/photographers
+
+{
+  "fullName": "Соколов Алексей Дмитриевич",
+  "phone": "+79991234506",
+  "email": "sokolov@photostudio.ru",
+  "specialization": "CORPORATE",
+  "hourlyRate": 2500.00,
+  "active": true
+}
+
+POST http://localhost:8080/users/photographers
+
+{
+  "username": "sokolov",
+  "password": "Sokolov123!",
+  "photographerId": 6
+}
+
+Параметры сортировки
+sort (По какому полю сортировать)
+id, clientId, photographerId, hallId, sessionType, status, startTime, endTime, participants, totalPrice, comment, createdAt
+
+direction (Направление сортировки)
+asc (по возрастанию) или desc (по убыванию)
+Направление сортировки

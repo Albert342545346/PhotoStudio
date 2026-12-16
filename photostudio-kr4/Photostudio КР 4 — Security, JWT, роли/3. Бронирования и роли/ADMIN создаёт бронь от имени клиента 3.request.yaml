@@ -1,0 +1,29 @@
+$kind: http-request
+name: ADMIN создаёт бронь от имени клиента 3 → 201
+url: "{{baseUrl}}/bookings"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "clientId": 3,
+      "photographerId": 4,
+      "hallId": 2,
+      "sessionType": "FAMILY",
+      "startTime": "2027-03-11T12:00:00",
+      "endTime": "2027-03-11T14:00:00",
+      "participants": 4
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{adminToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Статус 201", function () { pm.response.to.have.status(201); });
+      pm.collectionVariables.set("adminBookingId", pm.response.json().id);
+    language: text/javascript
+order: 9000

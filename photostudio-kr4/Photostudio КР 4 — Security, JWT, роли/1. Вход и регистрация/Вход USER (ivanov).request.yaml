@@ -1,0 +1,22 @@
+$kind: http-request
+url: "{{baseUrl}}/auth/login"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "username": "ivanov",
+      "password": "Client123!"
+    }
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Статус 200", function () { pm.response.to.have.status(200); });
+      pm.collectionVariables.set("userToken", pm.response.json().accessToken);
+      pm.test("expiresIn = 900 и тип Bearer", function () { const j = pm.response.json(); pm.expect(j.expiresIn).to.eql(900); pm.expect(j.tokenType).to.eql("Bearer"); });
+    language: text/javascript
+order: 3000

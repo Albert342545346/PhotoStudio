@@ -1,0 +1,31 @@
+$kind: http-request
+name: USER создаёт бронь (clientId из токена) → 201
+url: "{{baseUrl}}/bookings"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "clientId": 5,
+      "photographerId": 3,
+      "hallId": 3,
+      "sessionType": "PORTRAIT",
+      "startTime": "2027-03-10T10:00:00",
+      "endTime": "2027-03-10T12:00:00",
+      "participants": 2,
+      "comment": "КР 4"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{userToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Статус 201", function () { pm.response.to.have.status(201); });
+      pm.collectionVariables.set("userBookingId", pm.response.json().id);
+      pm.test("клиент — из токена (1), а не из JSON (5)", function () { pm.expect(pm.response.json().clientId).to.eql(1); });
+    language: text/javascript
+order: 8000

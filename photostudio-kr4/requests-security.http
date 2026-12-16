@@ -1,0 +1,417 @@
+# КР 4 (ПР-13, ПР-14): проверка входа, JWT и ролей ADMIN / USER / PHOTOGRAPHER. Расширение «REST Client» (VS Code).
+# Приложение должно быть запущено с переменными DB_PASSWORD и JWT_SECRET.
+#
+# Тестовые аккаунты (создаются автоматически вместе с данными, см. db/init.sql):
+#   admin    / Admin123!   — ADMIN
+#   orlov    / Photo123!   — PHOTOGRAPHER (фотограф №1: брони 2, 11)
+#   volkova  / Photo123!   — PHOTOGRAPHER (фотограф №2: брони 1, 5, 9, 13)
+#   ivanov   / Client123!  — USER (клиент №1: брони 1, 7)
+#   smirnova / Client123!  — USER (клиент №2: брони 2, 9)
+# Токен живёт 15 минут (app.jwt.ttl-seconds). После истечения — 401: выполните нужный вход ещё раз.
+# Порядок: сначала три входа (раздел 1), затем любые запросы ниже.
+
+@baseUrl = http://localhost:8080
+
+###############################################################################
+# 1. ВХОД (200 + JWT) и неудачные входы
+###############################################################################
+
+### ADMIN
+# @name loginAdmin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{ "username": "admin", "password": "Admin123!" }
+
+@adminToken = {{loginAdmin.response.body.$.accessToken}}
+
+### PHOTOGRAPHER (orlov)
+# @name loginPhotographer
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{ "username": "orlov", "password": "Photo123!" }
+
+@photographerToken = {{loginPhotographer.response.body.$.accessToken}}
+
+### USER (ivanov)
+# @name loginUser
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{ "username": "ivanov", "password": "Client123!" }
+
+@userToken = {{loginUser.response.body.$.accessToken}}
+
+### Неверный пароль — 401, токен не выдан
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{ "username": "ivanov", "password": "Wrong12345!" }
+
+### Неизвестный логин — 401 (то же сообщение, что и при неверном пароле)
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{ "username": "nobody", "password": "Client123!" }
+
+### Пустые поля — 400, список ошибок
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{ "username": "", "password": "" }
+
+###############################################################################
+# 2. РЕГИСТРАЦИЯ клиента (без токена; роль всегда USER)
+###############################################################################
+
+### Успешная регистрация — 201 {id, username, role: USER, clientId}; логин/телефон/email сделайте уникальными
+# @name register
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "username": "new_client_{{$randomInt 1000 9999}}",
+  "password": "Secret123!",
+  "fullName": "Новикова Елена Сергеевна",
+  "phone": "+7999{{$randomInt 1000000 9999999}}",
+  "email": "new{{$randomInt 1 999999}}@example.com",
+  "role": "ADMIN"
+}
+
+### Занятый логин — 409
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "username": "ivanov",
+  "password": "Secret123!",
+  "fullName": "Дубликат Логина",
+  "phone": "+79990001122",
+  "email": "dup-login@example.com"
+}
+
+### Некорректные поля (короткий логин и пароль, плохой email) — 400, список ошибок
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{ "username": "ab", "password": "123", "fullName": "", "phone": "12", "email": "not-email" }
+
+### Вход под только что зарегистрированным (подставьте логин из ответа выше) — 200
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{ "username": "{{register.response.body.$.username}}", "password": "Secret123!" }
+
+###############################################################################
+# 3. ТЕКУЩИЙ ПОЛЬЗОВАТЕЛЬ  GET /users/me
+###############################################################################
+
+### ADMIN — 200, role ADMIN
+GET {{baseUrl}}/users/me
+Authorization: Bearer {{adminToken}}
+
+### PHOTOGRAPHER — 200, role PHOTOGRAPHER, photographerId = 1 (пароля и хеша в ответе нет)
+GET {{baseUrl}}/users/me
+Authorization: Bearer {{photographerToken}}
+
+### USER — 200, role USER, clientId = 1
+GET {{baseUrl}}/users/me
+Authorization: Bearer {{userToken}}
+
+### Без токена — 401
+GET {{baseUrl}}/users/me
+
+### Испорченный токен (подпись не совпадает) — 401
+GET {{baseUrl}}/users/me
+Authorization: Bearer {{userToken}}x
+
+### Basic Auth больше не принимается — 401
+GET {{baseUrl}}/users/me
+Authorization: Basic aXZhbm92OkNsaWVudDEyMyE=
+
+###############################################################################
+# 4. БРОНИРОВАНИЯ: видимость «своих» данных
+###############################################################################
+
+### ADMIN — все 13+ броней
+GET {{baseUrl}}/bookings
+Authorization: Bearer {{adminToken}}
+
+### USER (клиент 1) — только его брони (1 и 7), чужие не видны
+GET {{baseUrl}}/bookings
+Authorization: Bearer {{userToken}}
+
+### PHOTOGRAPHER (фотограф 1) — только брони, где он назначен (2 и 11)
+GET {{baseUrl}}/bookings
+Authorization: Bearer {{photographerToken}}
+
+### USER: своя бронь — 200
+GET {{baseUrl}}/bookings/1
+Authorization: Bearer {{userToken}}
+
+### USER: чужая бронь — 403
+GET {{baseUrl}}/bookings/2
+Authorization: Bearer {{userToken}}
+
+### PHOTOGRAPHER: своя бронь — 200
+GET {{baseUrl}}/bookings/2
+Authorization: Bearer {{photographerToken}}
+
+### PHOTOGRAPHER: чужая бронь — 403
+GET {{baseUrl}}/bookings/1
+Authorization: Bearer {{photographerToken}}
+
+### Без токена — 401
+GET {{baseUrl}}/bookings
+
+###############################################################################
+# 5. БРОНИРОВАНИЯ: создание — клиент определяется по токену
+###############################################################################
+
+### USER создаёт бронь: clientId берётся из токена (в JSON передан чужой clientId = 5 — он игнорируется) — 201
+# @name userBooking
+POST {{baseUrl}}/bookings
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "clientId": 5,
+  "photographerId": 3,
+  "hallId": 3,
+  "sessionType": "PORTRAIT",
+  "startTime": "2027-03-10T10:00:00",
+  "endTime": "2027-03-10T12:00:00",
+  "participants": 2,
+  "comment": "Бронь клиента из КР 4"
+}
+
+### ADMIN создаёт бронь от имени клиента 3 (clientId обязателен) — 201
+# @name adminBooking
+POST {{baseUrl}}/bookings
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "clientId": 3,
+  "photographerId": 4,
+  "hallId": 2,
+  "sessionType": "FAMILY",
+  "startTime": "2027-03-11T12:00:00",
+  "endTime": "2027-03-11T14:00:00",
+  "participants": 4
+}
+
+### ADMIN без clientId — 400
+POST {{baseUrl}}/bookings
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "photographerId": 4,
+  "hallId": 2,
+  "sessionType": "FAMILY",
+  "startTime": "2027-03-12T12:00:00",
+  "endTime": "2027-03-12T14:00:00",
+  "participants": 4
+}
+
+### PHOTOGRAPHER не создаёт брони — 403
+POST {{baseUrl}}/bookings
+Authorization: Bearer {{photographerToken}}
+Content-Type: application/json
+
+{
+  "clientId": 1,
+  "photographerId": 1,
+  "hallId": 1,
+  "sessionType": "WEDDING",
+  "startTime": "2027-03-13T10:00:00",
+  "endTime": "2027-03-13T12:00:00",
+  "participants": 2
+}
+
+### USER с пустым телом полей — 400 (проверка DTO работает после проверки токена)
+POST {{baseUrl}}/bookings
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{ "participants": 0 }
+
+###############################################################################
+# 6. СМЕНА СТАТУСА  PATCH /bookings/{id}/status
+###############################################################################
+# Бронь, созданная USER, — {{userBooking.response.body.$.id}}; назначен фотограф 3, у которого нет учётной записи,
+# поэтому подтверждает её ADMIN. Для проверки фотографа используйте брони 11 (фотограф 1, CREATED) и 9 / 13 (фотограф 2).
+
+### PHOTOGRAPHER (orlov, фотограф 1) подтверждает свою бронь 11 — 200 (если она ещё CREATED и в будущем; иначе 409)
+PATCH {{baseUrl}}/bookings/11/status
+Authorization: Bearer {{photographerToken}}
+Content-Type: application/json
+
+{ "status": "CONFIRMED" }
+
+### PHOTOGRAPHER пытается отменить — 403 (отменять он не может)
+PATCH {{baseUrl}}/bookings/11/status
+Authorization: Bearer {{photographerToken}}
+Content-Type: application/json
+
+{ "status": "CANCELLED" }
+
+### PHOTOGRAPHER меняет статус чужой брони — 403
+PATCH {{baseUrl}}/bookings/13/status
+Authorization: Bearer {{photographerToken}}
+Content-Type: application/json
+
+{ "status": "CONFIRMED" }
+
+### USER подтверждает свою бронь — 403 (клиент может только отменить)
+PATCH {{baseUrl}}/bookings/{{userBooking.response.body.$.id}}/status
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{ "status": "CONFIRMED" }
+
+### ADMIN подтверждает бронь клиента — 200
+PATCH {{baseUrl}}/bookings/{{userBooking.response.body.$.id}}/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "status": "CONFIRMED" }
+
+### USER отменяет свою бронь — 200
+PATCH {{baseUrl}}/bookings/{{userBooking.response.body.$.id}}/status
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{ "status": "CANCELLED" }
+
+### Бизнес-правило из КР 3 работает по-прежнему: вернуть отменённую бронь нельзя — 409
+PATCH {{baseUrl}}/bookings/{{userBooking.response.body.$.id}}/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "status": "CONFIRMED" }
+
+###############################################################################
+# 7. УДАЛЕНИЕ и ИЗМЕНЕНИЕ
+###############################################################################
+
+### USER удаляет бронь — 403 (удаление только ADMIN)
+DELETE {{baseUrl}}/bookings/{{adminBooking.response.body.$.id}}
+Authorization: Bearer {{userToken}}
+
+### ADMIN удаляет бронь, созданную выше (статус CREATED, платежей нет) — 200
+DELETE {{baseUrl}}/bookings/{{adminBooking.response.body.$.id}}
+Authorization: Bearer {{adminToken}}
+
+### PHOTOGRAPHER изменяет бронь — 403
+PUT {{baseUrl}}/bookings/2
+Authorization: Bearer {{photographerToken}}
+Content-Type: application/json
+
+{
+  "photographerId": 1,
+  "hallId": 2,
+  "sessionType": "WEDDING",
+  "startTime": "2027-03-20T10:00:00",
+  "endTime": "2027-03-20T14:00:00",
+  "participants": 10
+}
+
+###############################################################################
+# 8. ПЛАТЕЖИ
+###############################################################################
+
+### USER (клиент 1) — только платежи по своим броням (1 и 7)
+GET {{baseUrl}}/payments
+Authorization: Bearer {{userToken}}
+
+### PHOTOGRAPHER (фотограф 1) — платежи по его броням (2)
+GET {{baseUrl}}/payments
+Authorization: Bearer {{photographerToken}}
+
+### ADMIN — все платежи
+GET {{baseUrl}}/payments
+Authorization: Bearer {{adminToken}}
+
+### USER: платёж по чужой брони (платёж 2 — бронь клиента 2) — 403
+GET {{baseUrl}}/payments/2
+Authorization: Bearer {{userToken}}
+
+### USER создаёт платёж — 403 (платежи принимает только ADMIN)
+POST {{baseUrl}}/payments
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{ "bookingId": 11, "amount": 1000, "method": "CARD" }
+
+### ADMIN принимает платёж по броне 11 (CREATED) — 201
+POST {{baseUrl}}/payments
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "bookingId": 11, "amount": 1000, "method": "CARD" }
+
+###############################################################################
+# 9. СПРАВОЧНИКИ: клиенты, фотографы, залы
+###############################################################################
+
+### Любая роль читает залы и фотографов — 200
+GET {{baseUrl}}/halls
+Authorization: Bearer {{userToken}}
+
+###
+GET {{baseUrl}}/photographers
+Authorization: Bearer {{photographerToken}}
+
+### USER создаёт зал — 403
+POST {{baseUrl}}/halls
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{ "name": "Новый зал {{$randomInt 1 99999}}", "capacity": 8, "hourlyPrice": 1500 }
+
+### ADMIN создаёт зал — 201
+POST {{baseUrl}}/halls
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "name": "Новый зал {{$randomInt 1 99999}}", "capacity": 8, "hourlyPrice": 1500 }
+
+### Список клиентов (персональные данные) — только ADMIN: 200
+GET {{baseUrl}}/clients
+Authorization: Bearer {{adminToken}}
+
+### USER запрашивает клиентов — 403
+GET {{baseUrl}}/clients
+Authorization: Bearer {{userToken}}
+
+### PHOTOGRAPHER запрашивает клиентов — 403
+GET {{baseUrl}}/clients
+Authorization: Bearer {{photographerToken}}
+
+###############################################################################
+# 10. УЧЁТНАЯ ЗАПИСЬ ДЛЯ ФОТОГРАФА (только ADMIN)
+###############################################################################
+
+### ADMIN создаёт учётку фотографу 3 — 201 (повтор — 409, неизвестный photographerId — 404)
+POST {{baseUrl}}/users/photographers
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "username": "novikov", "password": "Photo123!", "photographerId": 3 }
+
+### USER создаёт учётку фотографа — 403
+POST {{baseUrl}}/users/photographers
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{ "username": "hacker", "password": "Photo123!", "photographerId": 4 }
+
+### Фотограф 99 не существует — 404
+POST {{baseUrl}}/users/photographers
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "username": "ghost", "password": "Photo123!", "photographerId": 99 }

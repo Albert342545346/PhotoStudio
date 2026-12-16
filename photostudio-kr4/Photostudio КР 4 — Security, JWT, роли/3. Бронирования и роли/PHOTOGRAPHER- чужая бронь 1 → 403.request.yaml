@@ -1,0 +1,13 @@
+$kind: http-request
+name: "PHOTOGRAPHER: чужая бронь 1 → 403"
+url: "{{baseUrl}}/bookings/1"
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{photographerToken}}"
+scripts:
+  - type: afterResponse
+    code: pm.test("Статус 403", function () { pm.response.to.have.status(403); });
+    language: text/javascript
+order: 6000

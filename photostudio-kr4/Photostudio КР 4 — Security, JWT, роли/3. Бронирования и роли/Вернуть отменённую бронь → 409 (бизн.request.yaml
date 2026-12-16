@@ -1,0 +1,21 @@
+$kind: http-request
+name: Вернуть отменённую бронь → 409 (бизнес-правило КР 3)
+url: "{{baseUrl}}/bookings/{{userBookingId}}/status"
+method: PATCH
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "status": "CONFIRMED"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{adminToken}}"
+scripts:
+  - type: afterResponse
+    code: pm.test("Статус 409", function () { pm.response.to.have.status(409); });
+    language: text/javascript
+order: 18000

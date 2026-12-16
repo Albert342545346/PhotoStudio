@@ -1,0 +1,10 @@
+$kind: collection
+description: Сначала запустите папку «1. Вход и регистрация» (три входа сохраняют токены в переменные коллекции). Токен живёт 15 минут. Ключ JWT и действующие токены в коллекцию не включены.
+variables:
+  baseUrl: http://localhost:8080
+  adminToken: ""
+  photographerToken: ""
+  userToken: ""
+  brokenToken: eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.invalidsignature
+  userBookingId: ""
+  adminBookingId: ""

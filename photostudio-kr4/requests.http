@@ -1,0 +1,661 @@
+# Запросы для VS Code: расширение «REST Client» (humao.rest-client).
+# Нажмите «Send Request» над строкой ### или Ctrl+Alt+R внутри запроса.
+# Приложение должно быть запущено: mvn spring-boot:run   (порт 8080; переменная JWT_SECRET должна быть задана)
+# КР 4: API защищён. Сначала выполните вход администратора (запрос «0. ВХОД» ниже) — токен действует 15 минут,
+# затем снова нажмите «Send Request» над входом. Сценарии по ролям USER и PHOTOGRAPHER — в requests-security.http.
+# Данные — из sql/data.sql: клиенты 1–6, фотографы 1–5 (№5 не работает), залы 1–3, бронирования 1–13.
+# Сценарии «создать → прочитать → изменить → удалить» можно запускать повторно: созданные записи в конце удаляются.
+
+@baseUrl = http://localhost:8080
+
+###############################################################################
+# 0. ВХОД администратора (admin / Admin123!) — токен подставляется во все запросы ниже
+###############################################################################
+
+### Вход — 200, в ответе accessToken
+# @name loginAdmin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "admin",
+  "password": "Admin123!"
+}
+
+@adminToken = {{loginAdmin.response.body.$.accessToken}}
+
+###############################################################################
+# 1. КЛИЕНТЫ  /clients
+###############################################################################
+
+### Список (по умолчанию sort=id, direction=asc) — 200
+GET {{baseUrl}}/clients
+Authorization: Bearer {{adminToken}}
+
+### Сортировка по ФИО: прямая / обратная — 200
+GET {{baseUrl}}/clients?sort=fullName&direction=asc
+Authorization: Bearer {{adminToken}}
+
+###
+GET {{baseUrl}}/clients?sort=fullName&direction=desc
+Authorization: Bearer {{adminToken}}
+
+### Другие поля сортировки: phone, email, vip, registeredAt, id
+GET {{baseUrl}}/clients?sort=registeredAt&direction=desc
+Authorization: Bearer {{adminToken}}
+
+###
+GET {{baseUrl}}/clients?sort=vip&direction=desc
+Authorization: Bearer {{adminToken}}
+
+### Фильтры: часть ФИО + VIP + интервал даты регистрации (условия применяются вместе) + сортировка — 200
+GET {{baseUrl}}/clients?fullName=а&vip=true&registeredFrom=2026-08-01T00:00:00&registeredTo=2026-12-31T23:59:59&sort=email&direction=asc
+Authorization: Bearer {{adminToken}}
+
+### Фильтр без совпадений — 200 и []
+GET {{baseUrl}}/clients?fullName=несуществующий
+Authorization: Bearer {{adminToken}}
+
+### Создание — 201 (телефон и email уникальны, делаются случайными)
+# @name createClient
+POST {{baseUrl}}/clients
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "fullName": "Тестов Тест Тестович",
+  "phone": "+7999{{$randomInt 1000000 9999999}}",
+  "email": "test{{$randomInt 1 999999}}@example.com",
+  "vip": false
+}
+
+### Чтение созданного — 200
+GET {{baseUrl}}/clients/{{createClient.response.body.$.id}}
+Authorization: Bearer {{adminToken}}
+
+### Редактирование (PUT, полная замена) — 200
+PUT {{baseUrl}}/clients/{{createClient.response.body.$.id}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "fullName": "Тестов Тест Тестович (VIP)",
+  "phone": "{{createClient.response.body.$.phone}}",
+  "email": "{{createClient.response.body.$.email}}",
+  "vip": true
+}
+
+### Удаление — 200, {"id": ..., "deleted": true}
+DELETE {{baseUrl}}/clients/{{createClient.response.body.$.id}}
+Authorization: Bearer {{adminToken}}
+
+### Проверка после удаления — 404
+GET {{baseUrl}}/clients/{{createClient.response.body.$.id}}
+Authorization: Bearer {{adminToken}}
+
+### ОШИБКА 404: клиента нет
+GET {{baseUrl}}/clients/99999
+Authorization: Bearer {{adminToken}}
+
+### ОШИБКА 400: ID — не число
+GET {{baseUrl}}/clients/abc
+Authorization: Bearer {{adminToken}}
+
+### ОШИБКА 400: ID не положительный
+GET {{baseUrl}}/clients/0
+Authorization: Bearer {{adminToken}}
+
+### ОШИБКА 400: пустое ФИО, плохой email и телефон (в errors три поля)
+POST {{baseUrl}}/clients
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "fullName": " ",
+  "phone": "12",
+  "email": "not-an-email"
+}
+
+### ОШИБКА 400: битый JSON
+POST {{baseUrl}}/clients
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "fullName": 
+
+### ОШИБКА 400: неизвестное поле сортировки
+GET {{baseUrl}}/clients?sort=password
+Authorization: Bearer {{adminToken}}
+
+### ОШИБКА 400: неверное направление
+GET {{baseUrl}}/clients?sort=fullName&direction=up
+Authorization: Bearer {{adminToken}}
+
+### ОШИБКА 400: неверный формат даты в фильтре
+GET {{baseUrl}}/clients?registeredFrom=вчера
+Authorization: Bearer {{adminToken}}
+
+### ОШИБКА 400: интервал «с» позже «по»
+GET {{baseUrl}}/clients?registeredFrom=2026-12-31T00:00:00&registeredTo=2026-01-01T00:00:00
+Authorization: Bearer {{adminToken}}
+
+### ОШИБКА 409: телефон уже занят клиентом №1
+POST {{baseUrl}}/clients
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "fullName": "Дубликат Телефона",
+  "phone": "+79161234501",
+  "email": "unique-email@example.com",
+  "vip": false
+}
+
+### ОШИБКА 409: нельзя удалить клиента с бронированиями
+DELETE {{baseUrl}}/clients/1
+Authorization: Bearer {{adminToken}}
+
+###############################################################################
+# 2. ФОТОГРАФЫ  /photographers
+###############################################################################
+
+### Список — 200
+GET {{baseUrl}}/photographers
+Authorization: Bearer {{adminToken}}
+
+### Сортировка по ставке: по возрастанию / убыванию
+GET {{baseUrl}}/photographers?sort=hourlyRate&direction=asc
+Authorization: Bearer {{adminToken}}
+
+###
+GET {{baseUrl}}/photographers?sort=hourlyRate&direction=desc
+Authorization: Bearer {{adminToken}}
+
+### Фильтры: работающие, ставка от 1900 до 2500, специализация PORTRAIT или любая — 200
+GET {{baseUrl}}/photographers?active=true&hourlyRateMin=1900&hourlyRateMax=2500&sort=fullName
+Authorization: Bearer {{adminToken}}
+
+###
+GET {{baseUrl}}/photographers?specialization=PORTRAIT
+Authorization: Bearer {{adminToken}}
+
+### Создание — 201
+# @name createPhotographer
+POST {{baseUrl}}/photographers
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "fullName": "Тестовый Фотограф",
+  "phone": "+7998{{$randomInt 1000000 9999999}}",
+  "email": "photo{{$randomInt 1 999999}}@example.com",
+  "specialization": "PRODUCT",
+  "hourlyRate": 1700.00,
+  "active": true
+}
+
+### Редактирование — 200
+PUT {{baseUrl}}/photographers/{{createPhotographer.response.body.$.id}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "fullName": "Тестовый Фотограф",
+  "phone": "{{createPhotographer.response.body.$.phone}}",
+  "email": "{{createPhotographer.response.body.$.email}}",
+  "specialization": "CORPORATE",
+  "hourlyRate": 2100.00,
+  "active": true
+}
+
+### Удаление — 200
+DELETE {{baseUrl}}/photographers/{{createPhotographer.response.body.$.id}}
+Authorization: Bearer {{adminToken}}
+
+### ОШИБКА 400: неизвестная специализация (нет такого значения enum)
+POST {{baseUrl}}/photographers
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "fullName": "Ошибка Enum",
+  "phone": "+79981112233",
+  "email": "enum@example.com",
+  "specialization": "UNKNOWN",
+  "hourlyRate": 1000
+}
+
+### ОШИБКА 400: ставка не положительная
+POST {{baseUrl}}/photographers
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "fullName": "Ошибка Ставки",
+  "phone": "+79981112234",
+  "email": "rate@example.com",
+  "specialization": "PORTRAIT",
+  "hourlyRate": 0
+}
+
+### ОШИБКА 400: минимум ставки больше максимума
+GET {{baseUrl}}/photographers?hourlyRateMin=3000&hourlyRateMax=1000
+Authorization: Bearer {{adminToken}}
+
+### (проверка «не работает» при активных бронированиях — в разделе «Бронирования», пока создано бронирование на 2027-06-16)
+
+### ОШИБКА 409: нельзя удалить фотографа с бронированиями
+DELETE {{baseUrl}}/photographers/1
+Authorization: Bearer {{adminToken}}
+
+###############################################################################
+# 3. ЗАЛЫ  /halls
+###############################################################################
+
+### Список — 200
+GET {{baseUrl}}/halls
+Authorization: Bearer {{adminToken}}
+
+### Сортировка по вместимости: по возрастанию / убыванию
+GET {{baseUrl}}/halls?sort=capacity&direction=asc
+Authorization: Bearer {{adminToken}}
+
+###
+GET {{baseUrl}}/halls?sort=capacity&direction=desc
+Authorization: Bearer {{adminToken}}
+
+### Фильтры: вместимость 8–30, цена до 1600, часть описания — 200
+GET {{baseUrl}}/halls?capacityMin=8&capacityMax=30&hourlyPriceMax=1600&description=свет
+Authorization: Bearer {{adminToken}}
+
+### Создание — 201
+# @name createHall
+POST {{baseUrl}}/halls
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "Тестовый зал {{$randomInt 1 999999}}",
+  "capacity": 12,
+  "hourlyPrice": 1300.00,
+  "description": "Зал для проверки CRUD"
+}
+
+### Редактирование — 200
+PUT {{baseUrl}}/halls/{{createHall.response.body.$.id}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "{{createHall.response.body.$.name}}",
+  "capacity": 15,
+  "hourlyPrice": 1400.00,
+  "description": "Обновлённое описание"
+}
+
+### Удаление — 200
+DELETE {{baseUrl}}/halls/{{createHall.response.body.$.id}}
+Authorization: Bearer {{adminToken}}
+
+### ОШИБКА 400: вместимость 0, пустое название
+POST {{baseUrl}}/halls
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "",
+  "capacity": 0,
+  "hourlyPrice": 1000
+}
+
+### ОШИБКА 409: название уже занято («Белый зал»)
+POST {{baseUrl}}/halls
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "Белый зал",
+  "capacity": 5,
+  "hourlyPrice": 1000
+}
+
+### ОШИБКА 409: нельзя удалить зал с бронированиями
+DELETE {{baseUrl}}/halls/1
+Authorization: Bearer {{adminToken}}
+
+###############################################################################
+# 4. БРОНИРОВАНИЯ  /bookings
+###############################################################################
+
+### Список — 200
+GET {{baseUrl}}/bookings
+Authorization: Bearer {{adminToken}}
+
+### Сортировка по каждому полю (прямая / обратная): id, clientId, photographerId, hallId,
+### sessionType, status, startTime, endTime, participants, totalPrice, comment, createdAt
+GET {{baseUrl}}/bookings?sort=totalPrice&direction=asc
+Authorization: Bearer {{adminToken}}
+
+###
+GET {{baseUrl}}/bookings?sort=totalPrice&direction=desc
+Authorization: Bearer {{adminToken}}
+
+###
+GET {{baseUrl}}/bookings?sort=startTime&direction=desc
+Authorization: Bearer {{adminToken}}
+
+###
+GET {{baseUrl}}/bookings?sort=clientId&direction=asc
+Authorization: Bearer {{adminToken}}
+
+### Фильтры вместе: статус + тип + клиент + диапазон цены + интервал начала + сортировка — 200
+GET {{baseUrl}}/bookings?status=COMPLETED&sessionType=PORTRAIT&priceMin=5000&priceMax=10000&startFrom=2026-09-01T00:00:00&startTo=2026-12-31T23:59:59&sort=totalPrice&direction=desc
+Authorization: Bearer {{adminToken}}
+
+###
+GET {{baseUrl}}/bookings?clientId=5&hallId=3
+Authorization: Bearer {{adminToken}}
+
+###
+GET {{baseUrl}}/bookings?participantsMin=5&comment=свадь
+Authorization: Bearer {{adminToken}}
+
+### Фильтр без совпадений — 200 и []
+GET {{baseUrl}}/bookings?status=CANCELLED&sessionType=WEDDING
+Authorization: Bearer {{adminToken}}
+
+### Создание — 201 (статус CREATED и цена считаются сервисом; дата в будущем, студия 09:00–21:00)
+# @name createBooking
+POST {{baseUrl}}/bookings
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "clientId": 2,
+  "photographerId": 2,
+  "hallId": 2,
+  "sessionType": "PORTRAIT",
+  "startTime": "2027-06-16T10:00:00",
+  "endTime": "2027-06-16T12:00:00",
+  "participants": 2,
+  "comment": "Проверка CRUD"
+}
+
+### Чтение — 200
+GET {{baseUrl}}/bookings/{{createBooking.response.body.$.id}}
+Authorization: Bearer {{adminToken}}
+
+### ОШИБКА 409: фотограф №2 в это время уже занят созданным выше бронированием (пересечение 11:00–13:00)
+POST {{baseUrl}}/bookings
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "clientId": 3, "photographerId": 2, "hallId": 1,
+  "sessionType": "PORTRAIT",
+  "startTime": "2027-06-16T11:00:00", "endTime": "2027-06-16T13:00:00",
+  "participants": 2
+}
+
+### ОШИБКА 409: зал №2 в это время тоже занят (другой фотограф, тот же зал)
+POST {{baseUrl}}/bookings
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "clientId": 3, "photographerId": 4, "hallId": 2,
+  "sessionType": "FAMILY",
+  "startTime": "2027-06-16T11:00:00", "endTime": "2027-06-16T13:00:00",
+  "participants": 3
+}
+
+### ОШИБКА 409: у фотографа №2 теперь есть активное будущее бронирование — «не работает» поставить нельзя
+PUT {{baseUrl}}/photographers/2
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "fullName": "Волкова Ольга Игоревна",
+  "phone": "+79031110002",
+  "email": "volkova@photostudio.ru",
+  "specialization": "PORTRAIT",
+  "hourlyRate": 2000.00,
+  "active": false
+}
+
+### Смена статуса CREATED -> CONFIRMED — 200
+PATCH {{baseUrl}}/bookings/{{createBooking.response.body.$.id}}/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "status": "CONFIRMED" }
+
+### ОШИБКА 409: CONFIRMED -> CREATED запрещено
+PATCH {{baseUrl}}/bookings/{{createBooking.response.body.$.id}}/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "status": "CREATED" }
+
+### ОШИБКА 400: статус не передан
+PATCH {{baseUrl}}/bookings/{{createBooking.response.body.$.id}}/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{}
+
+### ОШИБКА 400: неизвестный статус
+PATCH {{baseUrl}}/bookings/{{createBooking.response.body.$.id}}/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "status": "UNKNOWN" }
+
+### Отмена (CONFIRMED -> CANCELLED) — 200
+PATCH {{baseUrl}}/bookings/{{createBooking.response.body.$.id}}/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "status": "CANCELLED" }
+
+### ОШИБКА 409: отменённое бронирование нельзя изменять
+PUT {{baseUrl}}/bookings/{{createBooking.response.body.$.id}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "photographerId": 2,
+  "hallId": 2,
+  "sessionType": "PORTRAIT",
+  "startTime": "2027-06-16T10:00:00",
+  "endTime": "2027-06-16T12:00:00",
+  "participants": 2
+}
+
+### Редактирование существующего неконечного бронирования №11 (CREATED) — 200, цена пересчитывается
+PUT {{baseUrl}}/bookings/11
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "photographerId": 1,
+  "hallId": 2,
+  "sessionType": "WEDDING",
+  "startTime": "2026-11-14T12:00:00",
+  "endTime": "2026-11-14T18:00:00",
+  "participants": 20,
+  "comment": "Свадьба, ожидается подтверждение"
+}
+
+### Удаление отменённого бронирования без платежей — 200
+DELETE {{baseUrl}}/bookings/{{createBooking.response.body.$.id}}
+Authorization: Bearer {{adminToken}}
+
+### ОШИБКА 404: бронирования нет
+GET {{baseUrl}}/bookings/99999
+Authorization: Bearer {{adminToken}}
+
+### ОШИБКА 404: указанный в теле зал не существует
+POST {{baseUrl}}/bookings
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "clientId": 2, "photographerId": 2, "hallId": 99999,
+  "sessionType": "PORTRAIT",
+  "startTime": "2027-06-16T10:00:00", "endTime": "2027-06-16T12:00:00",
+  "participants": 2
+}
+
+### ОШИБКА 400: нет обязательных полей, участников 0
+POST {{baseUrl}}/bookings
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "clientId": 0, "participants": 0 }
+
+### ОШИБКА 400: неверный формат даты в теле
+POST {{baseUrl}}/bookings
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "clientId": 2, "photographerId": 2, "hallId": 2,
+  "sessionType": "PORTRAIT",
+  "startTime": "завтра", "endTime": "2027-06-16T12:00:00",
+  "participants": 2
+}
+
+### ОШИБКА 409: съёмка в прошлом
+POST {{baseUrl}}/bookings
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "clientId": 2, "photographerId": 2, "hallId": 2,
+  "sessionType": "PORTRAIT",
+  "startTime": "2025-01-10T10:00:00", "endTime": "2025-01-10T12:00:00",
+  "participants": 2
+}
+
+### ОШИБКА 409: вне часов работы студии (09:00–21:00)
+POST {{baseUrl}}/bookings
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "clientId": 2, "photographerId": 2, "hallId": 2,
+  "sessionType": "PORTRAIT",
+  "startTime": "2027-06-16T07:00:00", "endTime": "2027-06-16T09:00:00",
+  "participants": 2
+}
+
+### ОШИБКА 409: участников больше вместимости зала (Тёмная студия — 6 мест)
+POST {{baseUrl}}/bookings
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "clientId": 2, "photographerId": 2, "hallId": 3,
+  "sessionType": "PORTRAIT",
+  "startTime": "2027-06-16T10:00:00", "endTime": "2027-06-16T12:00:00",
+  "participants": 10
+}
+
+### ОШИБКА 409: фотограф №5 не работает
+POST {{baseUrl}}/bookings
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "clientId": 2, "photographerId": 5, "hallId": 2,
+  "sessionType": "LOVE_STORY",
+  "startTime": "2027-06-16T10:00:00", "endTime": "2027-06-16T12:00:00",
+  "participants": 2
+}
+
+### ОШИБКА 409: нельзя удалить завершённое бронирование
+DELETE {{baseUrl}}/bookings/1
+Authorization: Bearer {{adminToken}}
+
+###############################################################################
+# 5. ПЛАТЕЖИ  /payments
+###############################################################################
+
+### Список — 200
+GET {{baseUrl}}/payments
+Authorization: Bearer {{adminToken}}
+
+### Сортировка по сумме: по возрастанию / убыванию
+GET {{baseUrl}}/payments?sort=amount&direction=asc
+Authorization: Bearer {{adminToken}}
+
+###
+GET {{baseUrl}}/payments?sort=amount&direction=desc
+Authorization: Bearer {{adminToken}}
+
+### Фильтры: бронирование, способ оплаты, диапазон суммы, интервал даты — 200
+GET {{baseUrl}}/payments?method=CARD&amountMin=3000&amountMax=9000&paidFrom=2026-09-01T00:00:00&paidTo=2026-12-31T23:59:59&sort=paidAt&direction=desc
+Authorization: Bearer {{adminToken}}
+
+###
+GET {{baseUrl}}/payments?bookingId=2
+Authorization: Bearer {{adminToken}}
+
+### Создание платежа по бронированию №12 (CREATED, цена 11880) — 201
+# @name createPayment
+POST {{baseUrl}}/payments
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "bookingId": 12,
+  "amount": 1000.00,
+  "method": "CASH"
+}
+
+### Редактирование суммы — 200
+PUT {{baseUrl}}/payments/{{createPayment.response.body.$.id}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "amount": 1500.00,
+  "method": "CARD"
+}
+
+### Удаление — 200
+DELETE {{baseUrl}}/payments/{{createPayment.response.body.$.id}}
+Authorization: Bearer {{adminToken}}
+
+### ОШИБКА 404: бронирования нет
+POST {{baseUrl}}/payments
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "bookingId": 99999, "amount": 100, "method": "CARD" }
+
+### ОШИБКА 400: сумма отрицательная, способ оплаты не указан
+POST {{baseUrl}}/payments
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "bookingId": 12, "amount": -5 }
+
+### ОШИБКА 409: сумма больше остатка к оплате
+POST {{baseUrl}}/payments
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "bookingId": 12, "amount": 999999, "method": "CARD" }
+
+### ОШИБКА 409: платёж по отменённому бронированию №6
+POST {{baseUrl}}/payments
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "bookingId": 6, "amount": 100, "method": "CARD" }
+
+### ОШИБКА 409: нельзя удалить платёж по завершённому бронированию №1
+DELETE {{baseUrl}}/payments/1
+Authorization: Bearer {{adminToken}}

@@ -1,0 +1,37 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "PostgreSQL (Docker)",
+      "type": "shell",
+      "command": "docker compose up -d --wait",
+      "problemMatcher": []
+    },
+    {
+      "label": "Запустить API (Docker-БД, порт 5434)",
+      "type": "shell",
+      "command": "mvn spring-boot:run",
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Запустить API (свой PostgreSQL, порт 5432)",
+      "type": "shell",
+      "command": "mvn spring-boot:run \"-Dspring-boot.run.profiles=local\"",
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Создать БД в своём PostgreSQL (Windows)",
+      "type": "shell",
+      "command": "powershell -ExecutionPolicy Bypass -File scripts/create-db.ps1",
+      "problemMatcher": []
+    },
+    {
+      "label": "Тесты",
+      "type": "shell",
+      "command": "mvn test",
+      "problemMatcher": []
+    }
+  ]
+}

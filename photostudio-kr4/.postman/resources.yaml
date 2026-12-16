@@ -1,0 +1,7 @@
+# Use this workspace to collaborate
+workspace:
+  id: 6b17fd55-e4e1-4d25-a008-c65a552af042
+
+localResources:
+  collections:
+    - ../photostudio-kr4.postman_collection.json
