@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 **/.venv/
 **/__pycache__/
 **/.env
@@ -5,3 +6,10 @@
 **/node_modules/
 **/dist/
 **/.jwt-key
+=======
+target/
+.idea/
+*.iml
+export/photostudio_2*.xlsx
+export/bookings_*.csv
+>>>>>>> 43eb607da6f570494698a557d56175c5cb505dff
