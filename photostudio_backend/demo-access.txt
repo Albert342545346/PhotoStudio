@@ -1,4 +1,0 @@
-Клиент: client@example.org
-Фотограф: artist@example.org
-Администратор: admin@example.org
-Пароль: _51TRLKIpvL0cwRy
